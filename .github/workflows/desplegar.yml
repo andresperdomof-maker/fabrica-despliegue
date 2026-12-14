@@ -1,0 +1,308 @@
+# Despliegue de la Fábrica (Supabase y Netlify). Lo dispara el «DESPLEGAR <commit>» que el dueño escribe en la
+# conversación con la sesión principal (dueño, 2026-12-13): sin clic en GitHub y sin revisores obligatorios.
+# Pedido: docs/fabrica/pedidos/2026-12-12-consentimiento-por-correo.md, «Despliegue por GitHub Actions».
+#
+# Dónde corre: en el repo PÚBLICO `fabrica-despliegue`, fuera del alcance de la sesión: la sesión puede escribir en el
+# repo de código, pero no puede cambiar lo que corre con llaves (este workflow, desplegar.py, sql_seguro.py) ni las
+# listas que lo deciden (revisadas.json: migraciones y código que toca datos de pacientes). Copia maestra: carpeta
+# despliegue-publico/ del repo privado; una persona la sube desde la URL de un commit fijo con veredicto de seguridad.
+#
+# Regla (seguridad, 2026-12-13): lo que se ejecuta o decide con llaves no sale de archivos que escribe la sesión. Por
+# eso hay dos checkouts: `receta` (este repo: el workflow, desplegar.py, sql_seguro.py y revisadas.json) y `codigo`
+# (el repo privado, solo como datos: migraciones, funciones, app). Todo lo que corre sale de `receta`; de `codigo`
+# solo se leen archivos y la CLI de Supabase empaqueta las funciones. El commit del código debe estar en main.
+#
+# Lo dispara avisar-despliegue.yml cuando llega a main un registro nuevo en config/aprobaciones_despliegue.json (lo
+# escribe el gancho UserPromptSubmit con el mensaje exacto del dueño). «plan» (sin llaves) toma el commit aprobado con
+# las reglas de ESTA receta (desplegar.py aprobacion: sello, mensaje exacto, 24 h, commit en main) y dice qué se hará.
+# «desplegar»: entorno `produccion` (solo con la regla de rama main, sin revisores), vuelve a comprobar la aprobación,
+# comprueba que Netlify NO publica solo (los dos sitios con «Lock publishing»; si no, se detiene) y despliega. Sin
+# aprobación vigente, no corre nada con llaves.
+#
+# Netlify (seguridad, 2026-12-13): la regla de publicación no vive en el repo de código. El relevo de consentimiento es
+# un sitio aparte y mínimo (carpeta relevo/, fijada entera en codigo_sensible) que sube esta receta por la API, sin git
+# ni build. La app del tablero se construye con el build hook y la receta la publica (restore) solo si el commit
+# construido es el aprobado.
+#
+# App del tablero (seguridad, 2026-12-13): lleva datos de clientes, así que va en su propio trabajo `desplegar-app`
+# con el entorno `produccion-app` (revisor obligatorio con doble factor y «Prevent self-review»): una frontera fuera
+# del chat. Solo ese entorno tiene NETLIFY_BUILD_HOOK. El revisor es temporal: se reemplaza por la verificación del
+# registro de aprobación por WhatsApp oficial (docs/fabrica/pedidos/2026-12-13-aprobacion-whatsapp.md): el paso
+# «aprobacion-whatsapp» vuelve a verificar la firma de Meta con secretos que solo tiene produccion-app. Variable
+# La confirmación por WhatsApp va SIEMPRE activa (modo fijo en desplegar.py, no en una variable): sin ella no se publica la app.
+name: Desplegar la Fábrica
+
+on:
+  workflow_dispatch:
+    inputs:
+      sha:
+        description: "Commit aprobado (40 caracteres; vacío = la aprobación vigente más reciente)"
+        required: false
+        default: ""
+      desplegar_app:
+        description: "Forzar la app del tablero en Netlify aunque no haya cambiado (gasta créditos de Netlify)"
+        type: boolean
+        default: false
+      rotar:
+        description: "Rotar la clave del relevo (normalmente: ninguno)"
+        type: choice
+        options: [ninguno, relevo]
+        default: ninguno
+
+permissions:
+  contents: read
+
+concurrency:
+  group: desplegar-produccion
+  cancel-in-progress: false
+
+env:
+  SUPABASE_CLI: 2.122.1
+
+jobs:
+  plan:
+    name: Plan (sin llaves)
+    if: vars.DESPLIEGUE_ACTIVO == 'si' && github.event.repository.private == false && vars.REPO_CODIGO != ''
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    outputs:
+      sha: ${{ steps.sha.outputs.sha }}
+      app: ${{ steps.sha.outputs.app }}
+    steps:
+      - name: Validar la entrada
+        env:
+          SHA_PEDIDO: ${{ inputs.sha }}
+        run: |
+          if [ -n "$SHA_PEDIDO" ] && ! [[ "$SHA_PEDIDO" =~ ^[0-9a-f]{40}$ ]]; then
+            echo "::error::sha debe ser un commit completo (40 caracteres) o quedar vacío"
+            exit 1
+          fi
+
+      - name: Traer la receta (este repo, el commit de esta corrida)
+        uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6.1.0
+        with:
+          ref: ${{ github.sha }}
+          path: receta
+          persist-credentials: false
+
+      - name: Traer el código (solo lectura, todo main)
+        uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6.1.0
+        with:
+          repository: ${{ vars.REPO_CODIGO }}
+          ref: main
+          fetch-depth: 0
+          path: codigo
+          token: ${{ secrets.LECTURA_CODIGO }}
+          persist-credentials: false
+
+      - name: Tomar la aprobación del dueño (DESPLEGAR <commit> en el chat; reglas de esta receta)
+        id: aprobacion
+        env:
+          SHA_PEDIDO: ${{ inputs.sha }}
+        run: python3 -I receta/despliegue/desplegar.py aprobacion --raiz codigo --sha "$SHA_PEDIDO"
+
+      - name: Fijar el commit aprobado (debe estar en main)
+        id: sha
+        env:
+          SHA: ${{ steps.aprobacion.outputs.sha }}
+          APP: ${{ inputs.desplegar_app }}
+        run: |
+          [[ "$SHA" =~ ^[0-9a-f]{40}$ ]] || { echo "::error::commit con forma inesperada"; exit 1; }
+          if ! git -C codigo merge-base --is-ancestor "$SHA" origin/main; then
+            echo "::error::el commit no está en main del repo de código: no se despliega"
+            exit 1
+          fi
+          git -C codigo checkout --quiet --detach "$SHA"
+          [ "$(git -C codigo rev-parse HEAD)" = "$SHA" ] || { echo "::error::el checkout no quedó en el commit"; exit 1; }
+          echo "sha=$SHA" >> "$GITHUB_OUTPUT"
+          if [ "$APP" = "true" ]; then echo "app=si" >> "$GITHUB_OUTPUT"; else echo "app=no" >> "$GITHUB_OUTPUT"; fi
+          echo "Commit del código: \`$SHA\`" >> "$GITHUB_STEP_SUMMARY"
+
+      - name: Validar configuración, árbol y huellas (qué se va a hacer)
+        env:
+          APP: ${{ steps.sha.outputs.app }}
+        run: python3 -I receta/despliegue/desplegar.py plan --raiz codigo --app "$APP"
+
+  desplegar:
+    name: Desplegar (con la aprobación del dueño en el chat)
+    needs: plan
+    if: vars.DESPLIEGUE_ACTIVO == 'si' && github.event.repository.private == false && vars.REPO_CODIGO != ''
+    runs-on: ubuntu-24.04
+    timeout-minutes: 45
+    environment: produccion
+    steps:
+      - name: Traer la receta (la misma del plan)
+        uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6.1.0
+        with:
+          ref: ${{ github.sha }}
+          path: receta
+          persist-credentials: false
+
+      - name: Traer el código (solo lectura, todo main)
+        uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6.1.0
+        with:
+          repository: ${{ vars.REPO_CODIGO }}
+          ref: main
+          fetch-depth: 0
+          path: codigo
+          token: ${{ secrets.LECTURA_CODIGO }}
+          persist-credentials: false
+
+      - name: Volver a comprobar la aprobación del dueño (la misma del plan, todavía vigente)
+        env:
+          SHA: ${{ needs.plan.outputs.sha }}
+        run: python3 -I receta/despliegue/desplegar.py aprobacion --raiz codigo --sha "$SHA"
+
+      - name: Fijar el commit aprobado (debe estar en main)
+        env:
+          SHA: ${{ needs.plan.outputs.sha }}
+        run: |
+          [[ "$SHA" =~ ^[0-9a-f]{40}$ ]] || { echo "::error::el plan no dejó un commit válido"; exit 1; }
+          if ! git -C codigo merge-base --is-ancestor "$SHA" origin/main; then
+            echo "::error::el commit aprobado no está en main del repo de código: no se despliega"
+            exit 1
+          fi
+          git -C codigo checkout --quiet --detach "$SHA"
+          [ "$(git -C codigo rev-parse HEAD)" = "$SHA" ] || { echo "::error::el checkout no quedó en el commit"; exit 1; }
+
+      - name: Netlify no publica solo (los dos sitios con la publicación automática bloqueada)
+        env:
+          NETLIFY_SITE_ID: ${{ vars.NETLIFY_SITE_ID }}
+          NETLIFY_RELEVO_SITE_ID: ${{ vars.NETLIFY_RELEVO_SITE_ID }}
+          NETLIFY_AUTH_TOKEN: ${{ secrets.NETLIFY_AUTH_TOKEN }}
+        run: python3 -I receta/despliegue/desplegar.py bloqueo
+
+      - name: Migraciones revisadas que falten (solo las de revisadas.json de la receta)
+        env:
+          SUPABASE_PROJECT_REF: ${{ vars.SUPABASE_PROJECT_REF }}
+          SUPABASE_ACCESS_TOKEN: ${{ secrets.SUPABASE_ACCESS_TOKEN }}
+        run: python3 -I receta/despliegue/desplegar.py migraciones --raiz codigo
+
+      - name: Claves (se crean aquí y nunca se imprimen)
+        id: secretos
+        env:
+          ROTAR: ${{ inputs.rotar }}
+          SUPABASE_PROJECT_REF: ${{ vars.SUPABASE_PROJECT_REF }}
+          SUPABASE_ACCESS_TOKEN: ${{ secrets.SUPABASE_ACCESS_TOKEN }}
+          NETLIFY_RELEVO_SITE_ID: ${{ vars.NETLIFY_RELEVO_SITE_ID }}
+          NETLIFY_AUTH_TOKEN: ${{ secrets.NETLIFY_AUTH_TOKEN }}
+          CONSENTIMIENTO_ADMIN: ${{ secrets.CONSENTIMIENTO_ADMIN }}
+        run: python3 -I receta/despliegue/desplegar.py secretos --raiz codigo --rotar "${ROTAR:-ninguno}"
+
+      - name: Instalar la CLI de Supabase (versión fija)
+        uses: supabase/setup-cli@689adcfb80d947100a1eab127289b97d1fb07b13 # v3.2.0
+        with:
+          version: ${{ env.SUPABASE_CLI }}
+
+      - name: Funciones de config/despliegue.json (verificar_jwt fijado en la receta)
+        env:
+          SUPABASE_PROJECT_REF: ${{ vars.SUPABASE_PROJECT_REF }}
+          SUPABASE_ACCESS_TOKEN: ${{ secrets.SUPABASE_ACCESS_TOKEN }}
+        run: python3 -I receta/despliegue/desplegar.py funciones --raiz codigo
+
+      - name: Relevo de consentimiento (sitio aparte; solo la carpeta fijada, sin git ni build)
+        env:
+          RELEVO_NUEVO: ${{ steps.secretos.outputs.relevo_nuevo }}
+          NETLIFY_SITE_ID: ${{ vars.NETLIFY_SITE_ID }}
+          NETLIFY_RELEVO_SITE_ID: ${{ vars.NETLIFY_RELEVO_SITE_ID }}
+          NETLIFY_AUTH_TOKEN: ${{ secrets.NETLIFY_AUTH_TOKEN }}
+        run: python3 -I receta/despliegue/desplegar.py relevo --raiz codigo
+
+      - name: Dirección del relevo
+        id: url
+        env:
+          NETLIFY_RELEVO_SITE_ID: ${{ vars.NETLIFY_RELEVO_SITE_ID }}
+          NETLIFY_AUTH_TOKEN: ${{ secrets.NETLIFY_AUTH_TOKEN }}
+        run: python3 -I receta/despliegue/desplegar.py url-relevo
+
+      - name: Tres comprobaciones (404, 401 y 404 «no es válido»)
+        env:
+          REF: ${{ vars.SUPABASE_PROJECT_REF }}
+          RELEVO_URL: ${{ steps.url.outputs.url }}
+        run: |
+          funcion="https://${REF}.supabase.co/functions/v1/consentimiento-web"
+          enlace="${RELEVO_URL}/consentimiento?t=AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA"
+          codigo() { curl -s -o /dev/null -w '%{http_code}' --max-time 20 "$1" || true; }
+          for intento in $(seq 1 12); do
+            c1="$(codigo "$funcion")"
+            c2="$(codigo "${funcion}?formato=json")"
+            respuesta="$(curl -s -w '\n%{http_code}' --max-time 20 "$enlace" || true)"
+            c3="${respuesta##*$'\n'}"
+            if grep -q "no es válido" <<< "$respuesta"; then t3="si"; else t3="no"; fi
+            echo "Intento ${intento}: función ${c1} (espera 404), sin clave ${c2} (espera 401), página ${c3} con «no es válido»: ${t3} (espera 404 y si)"
+            if [ "$c1" = "404" ] && [ "$c2" = "401" ] && [ "$c3" = "404" ] && [ "$t3" = "si" ]; then
+              echo "- Comprobaciones: 404, 401 y 404 «no es válido», bien" >> "$GITHUB_STEP_SUMMARY"
+              exit 0
+            fi
+            sleep 15
+          done
+          echo "::error::Las comprobaciones no dieron 404, 401 y 404 «no es válido». Qué significa cada número: docs/equipo/encargos-betty-2026-12-12.md, sección 7."
+          exit 1
+
+  desplegar-app:
+    name: App del tablero (lleva datos de clientes; entorno aparte con revisor)
+    needs: [plan, desplegar]
+    if: vars.DESPLIEGUE_ACTIVO == 'si' && github.event.repository.private == false && vars.REPO_CODIGO != ''
+    runs-on: ubuntu-24.04
+    timeout-minutes: 40
+    environment: produccion-app
+    steps:
+      - name: Traer la receta (la misma del plan)
+        uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6.1.0
+        with:
+          ref: ${{ github.sha }}
+          path: receta
+          persist-credentials: false
+
+      - name: Traer el código (solo lectura, todo main)
+        uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6.1.0
+        with:
+          repository: ${{ vars.REPO_CODIGO }}
+          ref: main
+          fetch-depth: 0
+          path: codigo
+          token: ${{ secrets.LECTURA_CODIGO }}
+          persist-credentials: false
+
+      - name: Volver a comprobar la aprobación del dueño (la misma del plan, todavía vigente)
+        env:
+          SHA: ${{ needs.plan.outputs.sha }}
+        run: python3 -I receta/despliegue/desplegar.py aprobacion --raiz codigo --sha "$SHA"
+
+      - name: Fijar el commit aprobado (debe estar en main)
+        env:
+          SHA: ${{ needs.plan.outputs.sha }}
+        run: |
+          [[ "$SHA" =~ ^[0-9a-f]{40}$ ]] || { echo "::error::el plan no dejó un commit válido"; exit 1; }
+          if ! git -C codigo merge-base --is-ancestor "$SHA" origin/main; then
+            echo "::error::el commit aprobado no está en main del repo de código: no se despliega"
+            exit 1
+          fi
+          git -C codigo checkout --quiet --detach "$SHA"
+          [ "$(git -C codigo rev-parse HEAD)" = "$SHA" ] || { echo "::error::el checkout no quedó en el commit"; exit 1; }
+
+      - name: Confirmación del dueño por WhatsApp oficial (siempre activa: sin ella no se publica la app)
+        env:
+          SHA: ${{ needs.plan.outputs.sha }}
+          APROBACIONES_PHONE_NUMBER_ID: ${{ vars.APROBACIONES_PHONE_NUMBER_ID }}
+          APROBACIONES_LECTOR_URL: ${{ secrets.APROBACIONES_LECTOR_URL }}
+          META_APP_SECRET_APROBACIONES: ${{ secrets.META_APP_SECRET_APROBACIONES }}
+          APROBADOR_DESPLIEGUE: ${{ secrets.APROBADOR_DESPLIEGUE }}
+        run: python3 -I receta/despliegue/desplegar.py aprobacion-whatsapp --sha "$SHA"
+
+      - name: ¿Cambió la app desde lo que Netlify tiene publicado?
+        id: cambio
+        env:
+          SHA_APROBADO: ${{ needs.plan.outputs.sha }}
+          NETLIFY_SITE_ID: ${{ vars.NETLIFY_SITE_ID }}
+          NETLIFY_AUTH_TOKEN: ${{ secrets.NETLIFY_AUTH_TOKEN }}
+        run: python3 -I receta/despliegue/desplegar.py app-cambio --raiz codigo
+
+      - name: App del tablero (build hook; se publica solo si el commit construido es el aprobado)
+        if: needs.plan.outputs.app == 'si' || steps.cambio.outputs.cambia == 'true'
+        env:
+          SHA_APROBADO: ${{ needs.plan.outputs.sha }}
+          NETLIFY_SITE_ID: ${{ vars.NETLIFY_SITE_ID }}
+          NETLIFY_AUTH_TOKEN: ${{ secrets.NETLIFY_AUTH_TOKEN }}
+          NETLIFY_BUILD_HOOK: ${{ secrets.NETLIFY_BUILD_HOOK }}
+        run: python3 -I receta/despliegue/desplegar.py app
