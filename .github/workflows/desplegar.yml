@@ -281,7 +281,7 @@ jobs:
           git -C codigo checkout --quiet --detach "$SHA"
           [ "$(git -C codigo rev-parse HEAD)" = "$SHA" ] || { echo "::error::el checkout no quedó en el commit"; exit 1; }
 
-      - name: Confirmación del dueño por WhatsApp oficial (siempre activa: sin ella no se publica la app)
+      - name: "Confirmación del dueño por WhatsApp oficial (siempre activa: sin ella no se publica la app)"
         env:
           SHA: ${{ needs.plan.outputs.sha }}
           APROBACIONES_PHONE_NUMBER_ID: ${{ vars.APROBACIONES_PHONE_NUMBER_ID }}
