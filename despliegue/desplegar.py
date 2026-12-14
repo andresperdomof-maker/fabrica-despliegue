@@ -329,8 +329,15 @@ def aplicadas(abrir, ref, token):
     return {str(m.get("name", "")) for m in datos if isinstance(m, dict)}
 
 
-def migraciones(raiz, env=None, abrir=None, salida=sys.stdout, revisadas=REVISADAS):
-    """Aplica las revisadas que faltan. Repite aquí, con la receta, todo lo que el plan ya miró."""
+PAUSA_MIGRACIONES = 2.0  # segundos entre dos migraciones (ver la nota en migraciones)
+
+
+def migraciones(raiz, env=None, abrir=None, salida=sys.stdout, revisadas=REVISADAS, esperar=time.sleep):
+    """Aplica las revisadas que faltan. Repite aquí, con la receta, todo lo que el plan ya miró.
+
+    Supabase numera cada migración con la hora en segundos (YYYYMMDDHHMISS). Dos migraciones en el mismo segundo
+    chocan («duplicate key … schema_migrations_pkey») y la segunda se rechaza con HTTP 400 y se deshace entera
+    (corrida del 2026-12-14: 0019 y 0020 en el mismo segundo). Por eso se espera PAUSA_MIGRACIONES entre una y otra."""
     env = os.environ if env is None else env
     abrir = abrir or abridor()
     ref = requerido(env, "SUPABASE_PROJECT_REF", RE_REF)
@@ -341,6 +348,8 @@ def migraciones(raiz, env=None, abrir=None, salida=sys.stdout, revisadas=REVISAD
     for nombre, _, sql in buenas:
         if nombre in ya:
             continue
+        if hechas:
+            esperar(PAUSA_MIGRACIONES)
         estado, _ = pedir(abrir, "POST", f"{API_SUPABASE}/projects/{ref}/database/migrations", token,
                           {"name": nombre, "query": sql})
         _ok(estado, f"aplicar {nombre}")
@@ -374,10 +383,15 @@ def _netlify_tiene(abrir, cuenta, sitio, token, clave=RELEVO):
     return True, bool(prod), (prod[0].get("value") if prod else None)
 
 
-def _netlify_poner(abrir, cuenta, sitio, token, valor, existe, clave=RELEVO, secreta=True):
-    """Variable de servidor, solo producción y solo funciones, en el sitio del relevo. Si es secreta: primero con
-    is_secret; si el plan de Netlify no lo permite (422/400), la misma sin is_secret. Si tampoco, Fallo: nunca se amplía
-    el alcance (sin scopes = visible en el build). Devuelve True si quedó secreta. Nunca NEXT_PUBLIC_."""
+def _netlify_poner(abrir, cuenta, sitio, token, valor, existe, clave=RELEVO, secreta=True, sin_build=False):
+    """Variable de servidor, solo producción, en el sitio del relevo. Primero con scopes ["functions"] (solo funciones);
+    si es secreta, primero con is_secret y, si el plan no lo permite (422/400), la misma sin is_secret.
+
+    Plan gratis de Netlify (corrida del 2026-12-14): los scopes son de Pro en adelante y la API responde 403. Solo
+    entonces, y solo si `sin_build` (el sitio del relevo se acaba de leer sin git y nunca construye: lo sube esta receta
+    por la API), se escribe sin scopes. Sin build no hay dónde quede visible; la receta ya exige en «bloqueo» que el
+    sitio no tenga git. Si no se cumple, Fallo: nunca se amplía el alcance en un sitio que construye.
+    Devuelve (quedó secreta, quedó solo para funciones). Nunca NEXT_PUBLIC_."""
     q = urllib.parse.urlencode({"site_id": sitio})
     valores = [{"context": "production", "value": valor}]
 
@@ -386,14 +400,29 @@ def _netlify_poner(abrir, cuenta, sitio, token, valor, existe, clave=RELEVO, sec
             return pedir(abrir, "PUT", f"{API_NETLIFY}/accounts/{cuenta}/env/{clave}?{q}", token, cuerpo)[0]
         return pedir(abrir, "POST", f"{API_NETLIFY}/accounts/{cuenta}/env?{q}", token, [cuerpo])[0]
 
-    if secreta:
-        estado = poner({"key": clave, "scopes": ["functions"], "values": valores, "is_secret": True})
-        if estado not in (400, 422):
-            _ok(estado, f"{clave} en Netlify")
-            return True
-    estado = poner({"key": clave, "scopes": ["functions"], "values": valores})
-    _ok(estado, f"{clave} en Netlify (solo funciones" + (", sin is_secret)" if secreta else ")"))
-    return False
+    def intentar(con_scopes):
+        base = {"key": clave, "values": valores}
+        if con_scopes:
+            base["scopes"] = ["functions"]
+        if secreta:
+            estado = poner(dict(base, is_secret=True))
+            if estado not in (400, 422):
+                return estado, True
+        return poner(base), False
+
+    estado, quedo_secreta = intentar(True)
+    solo_funciones = True
+    if estado == 403 and sin_build:
+        estado, quedo_secreta = intentar(False)
+        solo_funciones = False
+    _ok(estado, f"{clave} en Netlify")
+    return quedo_secreta, solo_funciones
+
+
+def _sin_build(datos):
+    """El sitio no está conectado a git ni tiene orden de build: solo lo publica esta receta por la API."""
+    ajustes = (datos or {}).get("build_settings") or {}
+    return not ajustes.get("repo_url") and not ajustes.get("cmd")
 
 
 def secretos(raiz, env=None, abrir=None, salida=sys.stdout, rotar="ninguno", generar=None):
@@ -432,7 +461,8 @@ def secretos(raiz, env=None, abrir=None, salida=sys.stdout, rotar="ninguno", gen
     for slug in activos:
         lote.append({"name": nombre_variable("CONSENTIMIENTO_ADMIN", slug), "value": admin})
 
-    cuenta, _ = _sitio(abrir, sitio, nl_token)
+    cuenta, sitio_datos = _sitio(abrir, sitio, nl_token)
+    sin_build = _sin_build(sitio_datos)
     clave_netlify, en_netlify, _ = _netlify_tiene(abrir, cuenta, sitio, nl_token)
     relevo_nuevo = rotar == "relevo" or RELEVO not in nombres or not en_netlify
     relevo = ""
@@ -449,17 +479,23 @@ def secretos(raiz, env=None, abrir=None, salida=sys.stdout, rotar="ninguno", gen
 
     estado, _ = pedir(abrir, "POST", f"{API_SUPABASE}/projects/{ref}/secrets", sb_token, lote)
     _ok(estado, "guardar secretos en Supabase")
-    secreta = None
+    secreta, alcances = None, []
     if relevo_nuevo:
-        secreta = _netlify_poner(abrir, cuenta, sitio, nl_token, relevo, clave_netlify)
+        secreta, solo = _netlify_poner(abrir, cuenta, sitio, nl_token, relevo, clave_netlify, sin_build=sin_build)
+        alcances.append(solo)
     if url_nueva:
-        _netlify_poner(abrir, cuenta, sitio, nl_token, url_funcion, existe_url, FUNCION_URL, secreta=False)
+        alcances.append(_netlify_poner(abrir, cuenta, sitio, nl_token, url_funcion, existe_url, FUNCION_URL,
+                                       secreta=False, sin_build=sin_build)[1])
     texto = (f"- Secretos: {CLIENTES} al día; llave de administración escrita en {len(activos)} cliente(s) activo(s); "
              f"{RELEVO}: {'nueva (Supabase y sitio del relevo)' if relevo_nuevo else 'ya estaba, sin cambios'}; "
              f"{FUNCION_URL}: {'escrita' if url_nueva else 'sin cambios'}\n")
     if secreta is False:
         texto += (f"- Ojo: en Netlify {RELEVO} quedó sin is_secret (el plan de Netlify no lo permite); sigue solo "
                   "para funciones y solo producción\n")
+    if not all(alcances):
+        texto += ("- Ojo: el plan de Netlify no permite limitar variables a «solo funciones» (scopes): en el sitio del "
+                  "relevo quedaron sin scopes. Se acepta porque ese sitio no tiene git ni build (comprobado en esta "
+                  "corrida); si algún día se conecta a git, la receta se detiene en «bloqueo»\n")
     salida.write(texto)
     escribir_github(env, "GITHUB_STEP_SUMMARY", None, texto)
     # El relevo toma sus variables al publicarse: si cambió alguna, hay que volver a publicarlo.
