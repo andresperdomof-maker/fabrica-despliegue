@@ -281,15 +281,6 @@ jobs:
           git -C codigo checkout --quiet --detach "$SHA"
           [ "$(git -C codigo rev-parse HEAD)" = "$SHA" ] || { echo "::error::el checkout no quedó en el commit"; exit 1; }
 
-      - name: "Confirmación del dueño por WhatsApp oficial (siempre activa: sin ella no se publica la app)"
-        env:
-          SHA: ${{ needs.plan.outputs.sha }}
-          APROBACIONES_PHONE_NUMBER_ID: ${{ vars.APROBACIONES_PHONE_NUMBER_ID }}
-          APROBACIONES_LECTOR_URL: ${{ secrets.APROBACIONES_LECTOR_URL }}
-          META_APP_SECRET_APROBACIONES: ${{ secrets.META_APP_SECRET_APROBACIONES }}
-          APROBADOR_DESPLIEGUE: ${{ secrets.APROBADOR_DESPLIEGUE }}
-        run: python3 -I receta/despliegue/desplegar.py aprobacion-whatsapp --sha "$SHA"
-
       - name: ¿Cambió la app desde lo que Netlify tiene publicado?
         id: cambio
         env:
@@ -298,8 +289,20 @@ jobs:
           NETLIFY_AUTH_TOKEN: ${{ secrets.NETLIFY_AUTH_TOKEN }}
         run: python3 -I receta/despliegue/desplegar.py app-cambio --raiz codigo
 
-      - name: App del tablero (build hook; se publica solo si el commit construido es el aprobado)
+      # Solo si de verdad se va a publicar la app (pedida o cambiada): si no, no se pide WhatsApp ni falla la corrida.
+      - name: "Confirmación del dueño por WhatsApp oficial (siempre activa: sin ella no se publica la app)"
+        id: whatsapp
         if: needs.plan.outputs.app == 'si' || steps.cambio.outputs.cambia == 'true'
+        env:
+          SHA: ${{ needs.plan.outputs.sha }}
+          APROBACIONES_PHONE_NUMBER_ID: ${{ vars.APROBACIONES_PHONE_NUMBER_ID }}
+          APROBACIONES_LECTOR_URL: ${{ secrets.APROBACIONES_LECTOR_URL }}
+          META_APP_SECRET_APROBACIONES: ${{ secrets.META_APP_SECRET_APROBACIONES }}
+          APROBADOR_DESPLIEGUE: ${{ secrets.APROBADOR_DESPLIEGUE }}
+        run: python3 -I receta/despliegue/desplegar.py aprobacion-whatsapp --sha "$SHA"
+
+      - name: App del tablero (build hook; se publica solo si el commit construido es el aprobado)
+        if: steps.whatsapp.outcome == 'success'
         env:
           SHA_APROBADO: ${{ needs.plan.outputs.sha }}
           NETLIFY_SITE_ID: ${{ vars.NETLIFY_SITE_ID }}
