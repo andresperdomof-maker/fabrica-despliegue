@@ -20,6 +20,14 @@
     "sha256": "b055e79549553e4ad81924f2388bf05a8a4f82ea712cde11d6db11a1b717a93e",
     "revision": "seguridad 2026-12-13, sin rojos; prueba local 0001-0020 + 0020b, commit f8f5bf5"
   },
+  "supabase/migrations/0021_mensajes_whatsapp_entrantes.sql": {
+    "sha256": "c62deaf4933ed3f17d4adaec2e112bb14e548804fbb5a8d05c853a357ab89fe6",
+    "revision": "seguridad 2026-12-15, sin rojos; versión definitiva con el dictamen de conservación, commit fb310d5d; prueba local 0001-0022 + 0020b, 0021b, 0021c"
+  },
+  "supabase/migrations/0022_mensajes_whatsapp_clase.sql": {
+    "sha256": "2266acc5226cc410e72e0615a2f8815fc121b5568d262a6bc89e6c1ba8f8a6bb",
+    "revision": "seguridad 2026-12-15, sin rojos; commit fb310d5d; prueba local 0001-0022 + 0020b, 0021b, 0021c"
+  },
   "codigo_sensible": {
     "_nota": "Código que toca datos de pacientes de clientes (la página de consentimiento): cada función que se despliega (con su verificar_jwt fijado aquí, no en el repo de código), _shared (lo empaqueta la CLI y toda función recibe la llave de servicio) y el sitio aparte del relevo (carpeta relevo/ entera: es todo lo que Netlify sirve en ese sitio). Huella = desplegar.py huella_arbol. Si cambia, la Action no despliega nada hasta que una persona pegue aquí la huella nueva desde un commit con veredicto de seguridad. La app del tablero ya no está aquí: el relevo salió de ella (seguridad, 2026-12-13).",
     "supabase/functions/consentimiento-web": {
@@ -28,13 +36,18 @@
       "revision": "seguridad 2026-12-15, segunda revisión, verde, commit 33d4a0f (e58cc34 + textos del abogado)"
     },
     "supabase/functions/_shared": {
-      "sha256": "51dab0f4ff7e97346e1b13bcef67d81bfcffefe3d7ba7c29db8de7f7359f254b",
-      "revision": "seguridad 2026-12-15, segunda revisión, verde, commit 33d4a0f (e58cc34 + textos del abogado)"
+      "sha256": "87a85393a72b64236af182805ad7f13e883249cc054570b6a14a9e448842f234",
+      "revision": "seguridad 2026-12-15, tercera revisión, verde, commit 0d9ff72c (REVOCAR con la E, revocación en la cadena de la página, variante B del abogado)"
     },
     "supabase/functions/entrevista-whatsapp": {
-      "sha256": "9762d79dc13128b78f19ee4eb815a5fa1538dd61f7071243f20492c7a5b6d03d",
+      "sha256": "7e2e7be2b737c71fb5283f7abfd8d6b30383114cb19052515dca3f61ca75b323",
       "verificar_jwt": false,
-      "revision": "seguridad 2026-12-15, segunda revisión, verde, commit 33d4a0f"
+      "revision": "seguridad 2026-12-15, tercera revisión, verde, commit 0d9ff72c"
+    },
+    "supabase/functions/aprobaciones-whatsapp": {
+      "sha256": "e11da065510214063e4bc7f465ba328199df345cca87169097ed0e1c453f21b7",
+      "verificar_jwt": false,
+      "revision": "seguridad 2026-12-15, verde, commit fb310d5d (n8n lastNode, aviso con 10 s)"
     },
     "relevo": {
       "sha256": "40a2202692fc68a2a02466f5c85bf4b48c3f7d44dc8281efed3b72bba5ecd4b1",
