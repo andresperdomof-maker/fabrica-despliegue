@@ -1031,7 +1031,36 @@ def revisar_sensible(raiz, config, revisadas=REVISADAS):
         if actual != s:
             raise Fallo(f"{rel} cambió después del visto bueno de seguridad (toca datos de pacientes): falta pegar su "
                         "huella revisada en la receta pública; no se despliega nada")
+    revisar_pendientes(raiz)
     return lista
+
+
+def _pendiente_abogado_lleno(d):
+    """True si algún nivel del JSON trae «_pendiente_abogado» con contenido."""
+    if isinstance(d, dict):
+        return any((k == "_pendiente_abogado" and v not in (None, "", {}, [])) or _pendiente_abogado_lleno(v) for k, v in d.items())
+    if isinstance(d, list):
+        return any(_pendiente_abogado_lleno(v) for v in d)
+    return False
+
+
+def revisar_pendientes(raiz):
+    """Seguridad, 2026-12-15: ningún JSON bajo supabase/functions/ (guiones, plantillas, textos que lee la persona) se
+    despliega con «_pendiente_abogado» con contenido o con un «[PENDIENTE»: es un texto sin el visto bueno del abogado.
+    Un JSON que no se puede leer también detiene todo."""
+    base = Path(raiz) / "supabase/functions"
+    for ruta in sorted(base.rglob("*.json")) if base.is_dir() else []:
+        rel = ruta.relative_to(raiz).as_posix()
+        if ruta.is_symlink():
+            raise Fallo(f"{rel} es un enlace simbólico")
+        try:
+            texto = ruta.read_text(encoding="utf-8")
+            datos = json.loads(texto)
+        except (OSError, ValueError):
+            raise Fallo(f"{rel} no es JSON válido: no se despliega nada") from None
+        if "[PENDIENTE" in texto or _pendiente_abogado_lleno(datos):
+            raise Fallo(f"{rel} tiene textos pendientes del abogado («_pendiente_abogado» o «[PENDIENTE»): no se fija "
+                        "ni se despliega nada hasta que el abogado los apruebe")
 
 
 def app_cambio(raiz, env=None, abrir=None, salida=sys.stdout):
