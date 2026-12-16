@@ -40,7 +40,7 @@ on:
         required: false
         default: ""
       desplegar_app:
-        description: "Forzar la app del tablero en Netlify aunque no haya cambiado (gasta créditos de Netlify)"
+        description: "Publicar la app del tablero en Netlify (gasta créditos de Netlify; si no se marca, la app no se toca)"
         type: boolean
         default: false
       rotar:
@@ -242,7 +242,7 @@ jobs:
   desplegar-app:
     name: App del tablero (lleva datos de clientes; entorno aparte con revisor)
     needs: [plan, desplegar]
-    if: vars.DESPLIEGUE_ACTIVO == 'si' && github.event.repository.private == false && vars.REPO_CODIGO != ''
+    if: vars.DESPLIEGUE_ACTIVO == 'si' && github.event.repository.private == false && vars.REPO_CODIGO != '' && needs.plan.outputs.app == 'si'
     runs-on: ubuntu-24.04
     timeout-minutes: 40
     environment: produccion-app
@@ -281,8 +281,10 @@ jobs:
           git -C codigo checkout --quiet --detach "$SHA"
           [ "$(git -C codigo rev-parse HEAD)" = "$SHA" ] || { echo "::error::el checkout no quedó en el commit"; exit 1; }
 
+      # Solo cuando se pidió la app (desplegar_app): sin pedirla no hace falta la llave de Netlify ni se publica nada.
       - name: ¿Cambió la app desde lo que Netlify tiene publicado?
         id: cambio
+        if: needs.plan.outputs.app == 'si'
         env:
           SHA_APROBADO: ${{ needs.plan.outputs.sha }}
           NETLIFY_SITE_ID: ${{ vars.NETLIFY_SITE_ID }}

@@ -310,8 +310,9 @@ def plan(raiz, env=None, salida=sys.stdout, app="no", revisadas=REVISADAS):
               + "; claves que falten se crean dentro de la Action (el relevo no se rota sin pedirlo)",
               "- **Relevo** (sitio aparte de Netlify, carpeta `relevo/` fijada entera): se publica solo si su huella "
               "no es la publicada o si su clave es nueva",
-              "- **App del tablero en Netlify**: " + ("se publica (gasta créditos de Netlify)" if app == "si"
-                                                     else "se publica solo si cambió desde lo publicado")
+              "- **App del tablero en Netlify**: " + ("se publica porque se marcó desplegar_app (gasta créditos de "
+                                                     "Netlify)" if app == "si"
+                                                     else "no se toca: solo se publica si se marcó desplegar_app")
               + "; publicación automática bloqueada, la receta publica por API tras comprobar el commit aprobado",
               "- **Al final**: tres comprobaciones con curl (404, 401 y 404 «no es válido»)", ""]
     texto = "\n".join(lineas)
