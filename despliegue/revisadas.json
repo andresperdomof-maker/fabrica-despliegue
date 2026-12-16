@@ -36,8 +36,8 @@
       "revision": "seguridad 2026-12-15, segunda revisión, verde, commit 33d4a0f (e58cc34 + textos del abogado)"
     },
     "supabase/functions/_shared": {
-      "sha256": "dc6900806201ed48ebf00f40d9b99e3b047975332342be356695fa74553b8a99",
-      "revision": "seguridad 2026-12-15, cuarta revisión, verde, commit b119647d (estado del bot tras revocar por el chat sale de la cadena de la página, 🟡13)"
+      "sha256": "359ae5dfbd13aed2a4779ef190f838026ef7627cc215b2dcfdc4e0d0b8514bd1",
+      "revision": "seguridad 2026-12-16, séptima revisión, verde, commit c30e975c (gana el acto más reciente entre el Flow del bot y una firma sin A en la página; evidencia una vez; incluye fc5e46fa y 20e73194)"
     },
     "supabase/functions/entrevista-whatsapp": {
       "sha256": "7e2e7be2b737c71fb5283f7abfd8d6b30383114cb19052515dca3f61ca75b323",
