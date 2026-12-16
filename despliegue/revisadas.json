@@ -28,6 +28,10 @@
     "sha256": "2266acc5226cc410e72e0615a2f8815fc121b5568d262a6bc89e6c1ba8f8a6bb",
     "revision": "seguridad 2026-12-15, sin rojos; commit fb310d5d; prueba local 0001-0022 + 0020b, 0021b, 0021c"
   },
+  "supabase/migrations/0023_bot_instagram.sql": {
+    "sha256": "ffef05b3384647b8d29f534a3d6af9e9bc495e15675bd632e2e164266a52ea69",
+    "revision": "seguridad 2026-12-16, segunda revisión, verde, commit d3621e50 (los 4 cambios de d3358ce9 aplicados en d8fed7f6; incluye 31bb6634: publicaciones habilitadas, huella HMAC por persona y publicación, borradores con clasificador); prueba local 00_simular + 0001-0023 + 0023b + tests/bot_instagram.sql"
+  },
   "codigo_sensible": {
     "_nota": "Código que toca datos de pacientes de clientes (la página de consentimiento): cada función que se despliega (con su verificar_jwt fijado aquí, no en el repo de código), _shared (lo empaqueta la CLI y toda función recibe la llave de servicio) y el sitio aparte del relevo (carpeta relevo/ entera: es todo lo que Netlify sirve en ese sitio). Huella = desplegar.py huella_arbol. Si cambia, la Action no despliega nada hasta que una persona pegue aquí la huella nueva desde un commit con veredicto de seguridad. La app del tablero ya no está aquí: el relevo salió de ella (seguridad, 2026-12-13).",
     "supabase/functions/consentimiento-web": {
@@ -48,6 +52,11 @@
       "sha256": "e11da065510214063e4bc7f465ba328199df345cca87169097ed0e1c453f21b7",
       "verificar_jwt": false,
       "revision": "seguridad 2026-12-15, verde, commit fb310d5d (n8n lastNode, aviso con 10 s)"
+    },
+    "supabase/functions/bot-instagram": {
+      "sha256": "31a3ad7ef04ec5cb2f2cd6a6f30e9b6b9498a6f186253e6af61af039c700df6d",
+      "verificar_jwt": false,
+      "revision": "seguridad 2026-12-16, tercera revisión, verde, commits ea7b7914 + 7cedbdd5 (Unified Login: graph.ts con host fijo por INSTAGRAM_API_<CLIENTE>, ?suscribir e ?identificar&ig= con X-Fabrica-Cron, ids validados, token nunca en registros ni respuestas); huella 31a3ad7e… verificada sobre git archive de cfe7b901; token del usuario del sistema sin vencimiento con rotación anual y revocación ante sospecha"
     },
     "relevo": {
       "sha256": "40a2202692fc68a2a02466f5c85bf4b48c3f7d44dc8281efed3b72bba5ecd4b1",
