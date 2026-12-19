@@ -37,6 +37,7 @@
     "revision": "seguridad 2026-12-17, verde, commit cd3a946f (incluye supabase/panel/bot_instagram_barrido_cron.sql 7dea654b)"
   },
   "supabase/migrations/0026_whatsapp_origen_envios.sql": {"sha256": "a968490bbc7939619fc0c1b5021bcad44e6f33273185cfc4134ff097039ab1f2", "revision": "seguridad 2026-12-17, verde, commit aaf6b52d (línea compartida 300: enrutador whatsapp-entrada, crudo mezclado aparte)"},
+  "supabase/migrations/0027_linea300_banco_aviso.sql": {"sha256": "6bf49b66a5d5b27ac00f90475d20c5022e13f1e3ce63c9671f2bb6842c0f725e", "revision": "seguridad 2026-12-18, verde (banco en sombra), commit bcaf9b40 (corrige H1-H3 de ed674ed7: línea 300 sin n8n, banco en sombra; encender el banco exige nueva revisión)"},
   "codigo_sensible": {
     "_nota": "Código que toca datos de pacientes de clientes (la página de consentimiento): cada función que se despliega (con su verificar_jwt fijado aquí, no en el repo de código), _shared (lo empaqueta la CLI y toda función recibe la llave de servicio) y el sitio aparte del relevo (carpeta relevo/ entera: es todo lo que Netlify sirve en ese sitio). Huella = desplegar.py huella_arbol. Si cambia, la Action no despliega nada hasta que una persona pegue aquí la huella nueva desde un commit con veredicto de seguridad. La app del tablero ya no está aquí: el relevo salió de ella (seguridad, 2026-12-13).",
     "supabase/functions/consentimiento-web": {
@@ -45,8 +46,8 @@
       "revision": "seguridad 2026-12-15, segunda revisión, verde, commit 33d4a0f (e58cc34 + textos del abogado)"
     },
     "supabase/functions/_shared": {
-      "sha256": "ae1c49b20ce07dabaa9ca8395dcef9cad9fc4b03609e820ea81bcc317008fbf1",
-      "revision": "seguridad 2026-12-17, verde, commit aaf6b52d (línea compartida 300: enrutador whatsapp-entrada, crudo mezclado aparte)"
+      "sha256": "460610cd995d3537650f5ffbb3e5fd8e101e67d2d0722f177766b849009d7f10",
+      "revision": "seguridad 2026-12-18, verde, commit d4b7689b (entrevista: empieza con la firma vigente de la página; R1 cerrado: sin adopción tras REVOCAR por chat)"
     },
     "supabase/functions/entrevista-whatsapp": {
       "sha256": "3e71a650d89361fc7a482c7735a7e7f6b6aef5e971d88ca1428bea6968a99802",
@@ -54,11 +55,11 @@
       "revision": "seguridad 2026-12-17, verde, commit aaf6b52d (línea compartida 300: enrutador whatsapp-entrada, crudo mezclado aparte)"
     },
     "supabase/functions/aprobaciones-whatsapp": {
-      "sha256": "797373dbdf8e0e7043ce03010ab9cbbccd1e918dd2f2756d374a427c68e1fbaf",
+      "sha256": "9633eb0ce96e992f4ce3e3a00dfc17565c7f857965581fa7ac3769605afdb2ee",
       "verificar_jwt": false,
-      "revision": "seguridad 2026-12-17, verde, commit aaf6b52d (línea compartida 300: enrutador whatsapp-entrada, crudo mezclado aparte)"
+      "revision": "seguridad 2026-12-18, verde (banco en sombra), commit bcaf9b40 (corrige H1-H3 de ed674ed7: línea 300 sin n8n, banco en sombra; encender el banco exige nueva revisión)"
     },
-    "supabase/functions/whatsapp-entrada": {"sha256": "c004b4935d29f7acfb299fdc9ec8e626ba2b19af46b77a65911c73533a693780", "verificar_jwt": false, "revision": "seguridad 2026-12-17, verde, commit aaf6b52d (línea compartida 300: enrutador whatsapp-entrada, crudo mezclado aparte)"},
+    "supabase/functions/whatsapp-entrada": {"sha256": "1c35fe2442a4ea1d3984c2b34d2e969f54f5b0c6fe109072257d267effb26064", "verificar_jwt": false, "revision": "seguridad 2026-12-18, verde, commit bcaf9b40 (solo cambia prueba_entrada.mts)"},
     "supabase/functions/bot-instagram": {
       "sha256": "31a3ad7ef04ec5cb2f2cd6a6f30e9b6b9498a6f186253e6af61af039c700df6d",
       "verificar_jwt": false,
